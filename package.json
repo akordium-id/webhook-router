@@ -1,7 +1,7 @@
 {
   "name": "akordium-webhook-router",
   "version": "1.0.0",
-  "description": "Webhook router untuk pemisahan produk dan layanan akordium melalui payment gateway Piti (Layerbeat Pay) / Xendit / Midtrans",
+  "description": "Webhook router multi-gateway (adapter pattern) untuk Piti / doit.id / Xendit / Midtrans / DOKU / Duitku",
   "main": "src/index.ts",
   "scripts": {
     "dev": "wrangler dev",
@@ -14,8 +14,11 @@
     "webhook",
     "piti",
     "layerbeat-pay",
+    "doit",
     "xendit",
     "midtrans",
+    "doku",
+    "duitku",
     "saas"
   ],
   "author": "Akordium Lab",

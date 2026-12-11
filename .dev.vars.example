@@ -1,18 +1,34 @@
-# Piti (native /v1) — signing secret whsec_... dari dashboard Piti > Developer > aplikasi > tab Webhook.
-# WAJIB di-set di production; bila kosong verifikasi signature dilewati (hanya untuk dev lokal).
+# Signing secret/token per gateway (WAJIB di-set di production untuk gateway
+# yang dipakai; bila kosong verifikasi gateway itu dilewati — hanya untuk dev).
+# Semua secret juga bisa diset per produk dengan pola [PREFIX]_<NAMA_SECRET>,
+# contoh: DOMPIKU_PITI_WEBHOOK_SECRET, DOMPIKU_DOKU_SECRET_KEY (dicoba lebih
+# dulu dari secret global bila routing id berprefix produk tsb).
+#
+# Piti (Layerbeat Pay) — secret whsec_... dari dashboard Developer > aplikasi > tab Webhook:
 PITI_WEBHOOK_SECRET="whsec_live_xxx"
-# Opsional: secret mode test bila berbeda aplikasi/mode dari live.
 # PITI_WEBHOOK_SECRET_TEST="whsec_test_xxx"
-# Opsional: secret per produk bila tiap SaaS punya aplikasi Piti sendiri.
-# Pola: [PREFIX]_PITI_WEBHOOK_SECRET (dicoba sebelum secret global)
-# DOMPIKU_PITI_WEBHOOK_SECRET="whsec_xxx"
-# Opsional: target fallback untuk event Piti tanpa `reference` (refund.*, subscription.* tanpa reference).
 # PITI_DEFAULT_WEBHOOK_URL="https://dompiku.akordium.id/api/webhooks/piti"
-
-XENDIT_WEBHOOK_TOKEN="xnd_webhook_verification_token_here"
+#
+# doit.id — signing secret dari portal Developer:
+# DOIT_WEBHOOK_SECRET="whsec_xxx"
+# DOIT_DEFAULT_WEBHOOK_URL="https://dompiku.akordium.id/api/webhooks/doit"
+#
+# Xendit (+ callback mode kompatibel Xendit di Piti/doit.id):
+# XENDIT_WEBHOOK_TOKEN="xnd_webhook_verification_token_here"
+#
+# Midtrans — server key (untuk verifikasi SHA512 signature_key):
+# MIDTRANS_SERVER_KEY="SB-Mid-server-key-xxx"
+#
+# DOKU — secret key dari Back Office (+ Client-Id opsional untuk pencocokan header):
+# DOKU_SECRET_KEY="doku_secret_xxx"
+# DOKU_CLIENT_ID="MCH-0001-xxx"
+#
+# Duitku — API key proyek (verifikasi HMAC-SHA256 callback):
+# DUITKU_API_KEY="duitku_api_key_xxx"
 
 # 1. Dynamic Environment Variables per Product:
-# Pola: [PREFIX]_WEBHOOK_URL (otomatis cocok dengan order_id / external_id / Piti reference seperti "dompiku-123" atau "dompiku_123")
+# Pola: [PREFIX]_WEBHOOK_URL (otomatis cocok dengan reference Piti/doit, external_id Xendit,
+# order_id Midtrans, invoice_number DOKU, atau merchantOrderId Duitku seperti "dompiku-123")
 DOMPIKU_WEBHOOK_URL="https://dompiku.akordium.id/api/webhooks/piti"
 VISTEO_WEBHOOK_URL="https://visteo-app.akordium.id/api/payment/webhook"
 CRM_WEBHOOK_URL="https://crm.akordium.id/api/payment/webhook"

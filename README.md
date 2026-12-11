@@ -1,6 +1,6 @@
 # Akordium Webhook Router
 
-Cloudflare Worker berbasis [Hono](https://hono.dev/) untuk memusatkan dan merutekan webhook dari Payment Gateway (**Piti** / Layerbeat Pay, **Xendit**, **Midtrans**) ke berbagai produk & layanan SaaS di bawah ekosistem Akordium Lab.
+Cloudflare Worker berbasis [Hono](https://hono.dev/) untuk memusatkan dan merutekan webhook dari Payment Gateway (**Piti**, **doit.id**, **Xendit**, **Midtrans**, **DOKU**, **Duitku**) ke berbagai produk & layanan SaaS di bawah ekosistem Akordium Lab. Gateway-gateway ini dapat **diganti-ganti per produk** (misalnya satu SaaS pindah dari Xendit ke Piti, SaaS lain tetap di Midtrans) lewat arsitektur adapter — lihat [Arsitektur Multi-Gateway](#arsitektur-multi-gateway-adapter).
 
 ## Fitur Utama
 
@@ -11,12 +11,44 @@ Cloudflare Worker berbasis [Hono](https://hono.dev/) untuk memusatkan dan merute
   - Contoh: Prefix `layangan-*` akan otomatis dirutekan ke `LAYANGAN_WEBHOOK_URL`.
 - **ROUTES_CONFIG JSON Fallback**: Mendukung konfigurasi routing table via JSON string `ROUTES_CONFIG` (opsional jika ingin memetakan banyak produk sekaligus dalam 1 env var).
 - **Default / Legacy Fallback**: Tetap mendukung rute bawaan (`visteo`, `crm`).
-- **Multi Gateway**: Endpoint terpisah untuk `/piti` (native), `/xendit`, dan `/midtrans`.
-- **Signature Verification**: Memverifikasi `LayerbeatPay-Signature` (HMAC-SHA256, toleransi 5 menit) untuk Piti dan `x-callback-token` untuk Xendit di level edge worker sebelum request diteruskan. Body diteruskan **verbatim (raw)** supaya downstream bisa verifikasi ulang tanda tangannya.
-- **Test / Simulation Friendly**: Event `webhook.test` Piti dan tes dummy simulasi (`invoice_123*`) dari dashboard Xendit dibalas `200 OK` tanpa diteruskan ke SaaS.
+- **Multi Gateway**: 6 gateway terdaftar sebagai adapter (`/piti`, `/doit`, `/xendit`, `/midtrans`, `/doku`, `/duitku`), semua berbagi satu pipeline routing/forwarding yang sama.
+- **Signature Verification**: Tiap adapter memverifikasi tanda tangan gateway-nya sendiri (HMAC/token/SHA512 — lihat tabel di bawah) di level edge worker sebelum request diteruskan. Body diteruskan **verbatim (raw)** supaya downstream bisa verifikasi ulang tanda tangannya. Bila secret suatu gateway belum diset di env, verifikasinya dilewati (dev fallback) — **production wajib set secret**.
+- **Test / Simulation Friendly**: Event `webhook.test` (Piti & doit) dan tes dummy simulasi (`invoice_123*`) dari dashboard Xendit dibalas `200 OK` tanpa diteruskan ke SaaS.
 - **Zero Cold Start**: Berjalan di atas Cloudflare Workers global V8 isolate.
 
-## Piti (Layerbeat Pay) — Gateway Utama
+## Arsitektur Multi-Gateway (Adapter)
+
+Setiap gateway adalah satu file adapter `src/gateways/<id>.ts` yang mengimplementasikan interface `GatewayAdapter` (`src/gateways/types.ts`):
+
+```ts
+export interface GatewayAdapter {
+  id: string          // "piti", "doku", ...
+  label: string       // "DOKU"
+  path: string        // "/doku"
+  parse(rawBody: string): ParsedWebhook | null   // { payload, routingId, eventType, eventId, isTest? }
+  verify(input: WebhookInput, parsed: ParsedWebhook | null, env: Bindings): Promise<boolean>
+  allowDefaultFallback?: boolean                 // event tanpa routingId -> <ID>_DEFAULT_WEBHOOK_URL
+}
+```
+
+Handler generik di `src/index.ts` menjalankan pipeline yang sama untuk semua adapter: **parse → verify → ACK event test → resolve prefix routing (`<produk>-…`) → forward raw body**. Payload diteruskan **native apa adanya** (tidak dinormalisasi), supaya downstream tetap bisa memverifikasi signature atas raw body dan tiap SaaS bisa mengganti gateway kapan pun tanpa mengubah router.
+
+**Menambah gateway baru:** buat adapter di `src/gateways/<id>.ts`, daftarkan di `src/gateways/index.ts`, lalu dokumentasikan env secret-nya di tabel bawah.
+
+**Mengganti gateway untuk satu produk:** (1) buat order/reference dengan field routing gateway baru berprefix sama (`<produk>-<id>`), (2) set secret gateway baru di env, (3) arahkan URL webhook di dashboard gateway baru ke `POST /<gateway>`. Gateway lama bisa tetap aktif berdampingan selama masa transisi.
+
+| Gateway | Endpoint | Routing field | Verifikasi (docs resmi) | Secret env (global) |
+|---|---|---|---|---|
+| **Piti** (Layerbeat Pay) | `POST /piti` | `data.reference` | `LayerbeatPay-Signature: t=…,v1=HMAC-SHA256(secret, t+"."+body)` hex, toleransi 5 menit — [docs](https://docs.piti.id/id/webhooks/) | `PITI_WEBHOOK_SECRET` (+`PITI_WEBHOOK_SECRET_TEST`) |
+| **doit.id** | `POST /doit` | `data.reference` | `PayBridge-Signature: t=…,v1=HMAC-SHA256(secret, t+"."+body)` hex (docs tidak menetapkan toleransi timestamp) — [docs](https://doit.id/docs/#signature) | `DOIT_WEBHOOK_SECRET` |
+| **Xendit** | `POST /xendit` | `external_id` | Header `x-callback-token` == token dashboard (tanpa signature body). Juga melayani callback mode kompatibel Xendit dari Piti/doit.id | `XENDIT_WEBHOOK_TOKEN` |
+| **Midtrans** | `POST /midtrans` | `order_id` | `signature_key == SHA512(order_id+status_code+gross_amount+serverKey)` — [docs](https://docs.midtrans.com/docs/https-notification-webhooks) | `MIDTRANS_SERVER_KEY` |
+| **DOKU** | `POST /doku` | `order.invoice_number` | `Signature: HMACSHA256=<base64>` atas komponen `Client-Id/Request-Id/Request-Timestamp/Request-Target/Digest` (Digest = base64 SHA256 body) — [docs](https://developers.doku.com/get-started-with-doku-api/notification/best-practice) | `DOKU_SECRET_KEY` (+ opsional `DOKU_CLIENT_ID`) |
+| **Duitku** | `POST /duitku` | `merchantOrderId` (body `form-urlencoded`) | Field `signature` = HMAC-SHA256 hex, V1 `merchantCode+amount+merchantOrderId` / V2 `…+reference+paymentCode+resultCode+publisherOrderId` — [docs](https://docs.duitku.com/api/id/#callback). MD5 legacy sudah deprecated Duitku (Apr 2026) dan **tidak** diterima; callback mode kompat Duitku di doit.id memakai MD5, pakai adapter native `/doit` untuk itu | `DUITKU_API_KEY` |
+
+Semua secret di atas juga bisa diset **per produk** dengan pola `<PREFIX>_<NAMA_SECRET>` (mis. `DOMPIKU_DOKU_SECRET_KEY`, `DOMPIKU_PITI_WEBHOOK_SECRET`), yang dicoba lebih dulu dari secret global — untuk kasus tiap SaaS punya aplikasi/merchant account sendiri di gateway yang sama. Routing dan secret per-produk sama-sama diturunkan dari prefix routing id (mis. `dompiku-INV-1` → produk `dompiku`).
+
+## Piti (Layerbeat Pay)
 
 Dokumentasi resmi: <https://docs.piti.id/id/> ([webhook](https://docs.piti.id/id/webhooks/), [mulai cepat](https://docs.piti.id/id/quickstart/)). Integrasi native `/v1` (bukan mode kompatibel Xendit):
 
@@ -38,7 +70,7 @@ Format verifikasi (per [dokumentasi webhook Piti](https://docs.piti.id/id/webhoo
 ## Konfigurasi Routing Dinamis
 
 Ketika Akordium Lab membuat SaaS baru (misal **Dompiku**):
-1. Pastikan setiap transaksi membuat `reference` (Piti), `external_id` (Xendit), atau `order_id` (Midtrans) dengan format:
+1. Pastikan setiap transaksi membuat routing id sesuai gateway yang dipakai — `reference` (Piti, doit.id), `external_id` (Xendit), `order_id` (Midtrans), `invoice_number` (DOKU), atau `merchantOrderId` (Duitku) — dengan format:
    ```
    dompiku-<id_transaksi>  atau  dompiku_<id_transaksi>
    ```
@@ -59,10 +91,13 @@ Alternatifnya, jika ingin menggunakan 1 variabel JSON `ROUTES_CONFIG`:
 
 ## Endpoints
 
-- `GET /health` — Health check endpoint
-- `POST /piti` — Webhook endpoint native Piti (Layerbeat Pay): verifikasi `LayerbeatPay-Signature`, routing dari `data.reference`
-- `POST /xendit` — Webhook endpoint untuk Xendit Invoices & Payments (termasuk callback mode kompatibel Xendit di Piti)
-- `POST /midtrans` — Webhook endpoint untuk Midtrans Notifications
+- `GET /health` — Health check endpoint (memuat daftar gateway aktif)
+- `POST /piti` — Piti (Layerbeat Pay): `LayerbeatPay-Signature`, routing dari `data.reference`
+- `POST /doit` — doit.id: `PayBridge-Signature`, routing dari `data.reference`
+- `POST /xendit` — Xendit Invoices & Payments (termasuk callback mode kompatibel Xendit di Piti/doit.id): `x-callback-token`, routing dari `external_id`
+- `POST /midtrans` — Midtrans Notifications: `SHA512(order_id+status_code+gross_amount+serverKey)`, routing dari `order_id`
+- `POST /doku` — DOKU Notifications: `HMACSHA256=` atas komponen header + Digest, routing dari `order.invoice_number`
+- `POST /duitku` — Duitku Callbacks (`form-urlencoded`): HMAC-SHA256 field `signature`, routing dari `merchantOrderId`
 
 ## Setup & Local Development
 
@@ -89,11 +124,14 @@ Alternatifnya, jika ingin menggunakan 1 variabel JSON `ROUTES_CONFIG`:
 
 ## Deployment ke Cloudflare Workers
 
-1. **Set Secret di Cloudflare Workers**:
+1. **Set Secret di Cloudflare Workers** (sesuai gateway yang dipakai, lihat tabel adapter):
    ```bash
    npx wrangler secret put PITI_WEBHOOK_SECRET
-   # opsional, bila masih memakai Xendit / mode kompatibel Xendit:
+   npx wrangler secret put DOIT_WEBHOOK_SECRET
    npx wrangler secret put XENDIT_WEBHOOK_TOKEN
+   npx wrangler secret put MIDTRANS_SERVER_KEY
+   npx wrangler secret put DOKU_SECRET_KEY
+   npx wrangler secret put DUITKU_API_KEY
    ```
 
 2. **Deploy**:
@@ -101,9 +139,7 @@ Alternatifnya, jika ingin menggunakan 1 variabel JSON `ROUTES_CONFIG`:
    npm run deploy
    ```
 
-3. **Atur Webhook URL**:
-   - Piti native: dashboard Piti → **Developer → aplikasi → tab Webhook** → `https://webhook.akordium.id/piti`
-   - Xendit / mode kompatibel Xendit di Piti: dashboard masing-masing → `https://webhook.akordium.id/xendit`
+3. **Atur Webhook URL** di dashboard gateway masing-masing ke `https://webhook.akordium.id/<gateway>` (`/piti`, `/doit`, `/xendit`, `/midtrans`, `/doku`, `/duitku`). Untuk Duitku, URL callback diset per transaksi lewat parameter `callbackUrl` saat inquiry.
 
 ## Lisensi
 
