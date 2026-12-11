@@ -1,5 +1,11 @@
 import type { Bindings, RouteMatch } from "./types"
 
+/** Extract routing prefix from an `external_id` / `order_id` / Piti `reference` ("dompiku-123" -> "dompiku"). */
+export function extractPrefix(orderOrExternalId: string): string | null {
+  const delimiterMatch = orderOrExternalId.trim().toLowerCase().match(/^([a-z0-9]+)[-_]/)
+  return delimiterMatch ? delimiterMatch[1] : null
+}
+
 export function resolveTargetUrl(
   orderOrExternalId: string | undefined | null,
   env: Bindings,
@@ -17,8 +23,7 @@ export function resolveTargetUrl(
   }
 
   // 2. Ekstrak prefix dari external_id / order_id (delimiter '-' atau '_')
-  const delimiterMatch = trimmed.match(/^([a-z0-9]+)[-_]/)
-  const prefix = delimiterMatch ? delimiterMatch[1] : null
+  const prefix = extractPrefix(trimmed)
 
   if (prefix) {
     // 2a. Dynamic Env Var: [PREFIX]_WEBHOOK_URL (contoh: DOMPIKU_WEBHOOK_URL)

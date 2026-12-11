@@ -1,10 +1,21 @@
+# Piti (native /v1) — signing secret whsec_... dari dashboard Piti > Developer > aplikasi > tab Webhook.
+# WAJIB di-set di production; bila kosong verifikasi signature dilewati (hanya untuk dev lokal).
+PITI_WEBHOOK_SECRET="whsec_live_xxx"
+# Opsional: secret mode test bila berbeda aplikasi/mode dari live.
+# PITI_WEBHOOK_SECRET_TEST="whsec_test_xxx"
+# Opsional: secret per produk bila tiap SaaS punya aplikasi Piti sendiri.
+# Pola: [PREFIX]_PITI_WEBHOOK_SECRET (dicoba sebelum secret global)
+# DOMPIKU_PITI_WEBHOOK_SECRET="whsec_xxx"
+# Opsional: target fallback untuk event Piti tanpa `reference` (refund.*, subscription.* tanpa reference).
+# PITI_DEFAULT_WEBHOOK_URL="https://dompiku.akordium.id/api/webhooks/piti"
+
 XENDIT_WEBHOOK_TOKEN="xnd_webhook_verification_token_here"
 
 # 1. Dynamic Environment Variables per Product:
-# Pola: [PREFIX]_WEBHOOK_URL (otomatis cocok dengan order_id / external_id seperti "dompiku-123" atau "dompiku_123")
-DOMPIKU_WEBHOOK_URL="https://dompiku.akordium.id/api/webhooks/xendit"
+# Pola: [PREFIX]_WEBHOOK_URL (otomatis cocok dengan order_id / external_id / Piti reference seperti "dompiku-123" atau "dompiku_123")
+DOMPIKU_WEBHOOK_URL="https://dompiku.akordium.id/api/webhooks/piti"
 VISTEO_WEBHOOK_URL="https://visteo-app.akordium.id/api/payment/webhook"
 CRM_WEBHOOK_URL="https://crm.akordium.id/api/payment/webhook"
 
 # 2. Alternatif JSON Routing Table (Opsional):
-# ROUTES_CONFIG='{"dompiku":"https://dompiku.akordium.id/api/webhooks/xendit","crm":"https://crm.akordium.id/api/payment/webhook"}'
+# ROUTES_CONFIG='{"dompiku":"https://dompiku.akordium.id/api/webhooks/piti","crm":"https://crm.akordium.id/api/payment/webhook"}'
