@@ -103,7 +103,7 @@ Alternatifnya, jika ingin menggunakan 1 variabel JSON `ROUTES_CONFIG`:
 
 1. **Install Dependencies**:
    ```bash
-   npm install
+   pnpm install
    ```
 
 2. **Atur Environment Variables Lokal**:
@@ -114,12 +114,12 @@ Alternatifnya, jika ingin menggunakan 1 variabel JSON `ROUTES_CONFIG`:
 
 3. **Jalankan Secara Lokal**:
    ```bash
-   npm run dev
+   pnpm dev
    ```
 
 4. **Jalankan Unit Tests**:
    ```bash
-   npm test
+   pnpm test
    ```
 
 ## Deployment ke Cloudflare Workers
@@ -136,7 +136,7 @@ Alternatifnya, jika ingin menggunakan 1 variabel JSON `ROUTES_CONFIG`:
 
 2. **Deploy**:
    ```bash
-   npm run deploy
+   pnpm deploy
    ```
 
 3. **Atur Webhook URL** di dashboard gateway masing-masing ke `https://webhook.akordium.id/<gateway>` (`/piti`, `/doit`, `/xendit`, `/midtrans`, `/doku`, `/duitku`). Untuk Duitku, URL callback diset per transaksi lewat parameter `callbackUrl` saat inquiry.

@@ -1,0 +1,7 @@
+# pnpm 12 refuses to run dependency build scripts unless approved here
+# (ERR_PNPM_IGNORED_BUILDS, exit 1 on a clean `pnpm install` in CI).
+# Without this, Workers Builds' automatic install fails before deploy.
+# esbuild/workerd postinstalls only resolve their platform binaries.
+allowBuilds:
+  esbuild: true
+  workerd: true
