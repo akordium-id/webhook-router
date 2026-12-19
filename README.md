@@ -50,7 +50,7 @@ Semua secret di atas juga bisa diset **per produk** dengan pola `<PREFIX>_<NAMA_
 
 ## Piti (Layerbeat Pay)
 
-Dokumentasi resmi: <https://docs.piti.id/id/> ([webhook](https://docs.piti.id/id/webhooks/), [mulai cepat](https://docs.piti.id/id/quickstart/)). Integrasi native `/v1` (bukan mode kompatibel Xendit):
+Dokumentasi resmi: <https://docs.piti.id/id/> ([webhook](https://docs.piti.id/id/webhooks/), [mulai cepat](https://docs.piti.id/id/quickstart/)). Panduan langkah demi langkah (test → live): [`docs/piti-setup.md`](docs/piti-setup.md). Integrasi native `/v1` (bukan mode kompatibel Xendit):
 
 1. **Routing key = `reference`.** Setiap pembayaran dibuat dengan `reference` berpola `<produk>-<id_transaksi>`, misalnya `dompiku-INV-1042` (sama seperti `external_id` Xendit / `order_id` Midtrans sebelumnya). Prefix sebelum `-`/`_` menentukan SaaS tujuan. Untuk tagihan berulang, prefix yang sama dipakai di `reference` langganan — tagihan per periode menjadi `<reference langganan>-<nomor periode>`.
 2. **Daftarkan URL webhook.** Di dashboard Piti: **Developer → pilih aplikasi → tab Webhook**, isi URL worker `https://webhook.akordium.id/piti` (atau URL staging Anda), lalu simpan. Piti menampilkan signing secret (`whsec_...`) sekali dan langsung mengirim event `webhook.test` — router membalas `200 OK` untuk event ini.
@@ -84,7 +84,7 @@ Alternatifnya, jika ingin menggunakan 1 variabel JSON `ROUTES_CONFIG`:
 ```json
 {
   "dompiku": "https://dompiku.akordium.id/api/webhooks/piti",
-  "visteo": "https://visteo-app.akordium.id/api/payment/webhook",
+  "visteo": "https://visteo.akordium.id/api/webhooks/piti",
   "crm": "https://crm.akordium.id/api/payment/webhook"
 }
 ```
