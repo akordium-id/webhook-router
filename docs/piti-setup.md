@@ -25,13 +25,17 @@ Respons `/health` harus memuat `"piti"` di array `gateways`. Endpoint Piti ada d
 
 ## 2. Tambahkan routing produk di Cloudflare Worker
 
-Ini plain var (bukan secret). Bisa lewat **Cloudflare Dashboard → Workers & Pages → webhook-router → Settings → Variables and Secrets**, atau tambahkan di `wrangler.jsonc` lalu `pnpm deploy`:
+Ini plain var (bukan secret). Bisa lewat **Cloudflare Dashboard → Workers & Pages → webhook-router → Settings → Variables and Secrets** (bagian **Runtime**), atau tambahkan di `wrangler.jsonc` lalu `pnpm deploy`:
 
 ```
 DOMPIKU_WEBHOOK_URL = "https://dompiku.akordium.id/api/webhooks/piti"
 ```
 
+> **Catatan `keep_vars` (repo public):** `wrangler.jsonc` sudah mengaktifkan `"keep_vars": true` agar plain variable yang dikelola di Cloudflare Dashboard tidak terhapus setiap kali `wrangler deploy` berjalan, tanpa perlu menuliskan URL/config ke repo. (Hanya berlaku untuk Wrangler — `cf` CLI belum mendukung `keep_vars`.)
+
 Aturan: prefix di `reference` (mis. `dompiku-INV-1042`) dipetakan ke `<PREFIX>_WEBHOOK_URL`. Kalau satu produk menangani banyak event dari gateway berbeda, URL-nya boleh sama.
+
+> **Catatan `PITI_DEFAULT_WEBHOOK_URL` (multi-SaaS):** Jangan arahkan `PITI_DEFAULT_WEBHOOK_URL` ke salah satu produk saja kalau worker dipakai bersama banyak SaaS, karena event tanpa `reference` (`refund.*`, `merchant.*`) akan nyasar ke produk itu. Biarkan kosong, atau pakai endpoint per produk **`POST /piti/<produk>`** (contoh: `https://webhook.akordium.id/piti/dompiku`) bila tiap SaaS punya aplikasi Piti terpisah.
 
 ## 3. Daftarkan URL webhook di dashboard Piti (mode Test)
 
@@ -61,8 +65,8 @@ pnpm exec wrangler secret put PITI_DEFAULT_WEBHOOK_URL
 
 Cek dengan `pnpm exec wrangler secret list`.
 
-> Kalau secret kosong, verifikasi signature di-skip (fallback dev). Di production wajib diisi supaya request palsu ditolak `401`.
-> Adapter mencoba `PITI_WEBHOOK_SECRET` dulu, lalu `PITI_WEBHOOK_SECRET_TEST` — jadi aman kalau test & live memakai URL worker yang sama.
+> **Fail-closed:** Kalau tidak ada secret Piti yang diset di env, worker **menolak request dengan `401`** (tidak lagi skip otomatis). Untuk development lokal tanpa secret, set eksplisit `ALLOW_UNVERIFIED_WEBHOOKS="true"` di `.dev.vars`.
+> Adapter mencoba `<PREFIX>_PITI_WEBHOOK_SECRET` dulu, lalu `PITI_WEBHOOK_SECRET`, lalu `PITI_WEBHOOK_SECRET_TEST` — jadi aman kalau test & live memakai URL worker yang sama.
 
 ## 5. Buat pembayaran dari aplikasi SaaS
 

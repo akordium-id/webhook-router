@@ -7,8 +7,36 @@ import type { GatewayAdapter } from "./gateways/types"
 
 const app = new Hono<{ Bindings: Bindings }>()
 
+const FORWARD_TIMEOUT_MS = 10_000
+const PRODUCT_PARAM_RE = /^[a-z0-9]+$/
+
+interface WebhookLogFields {
+  event: string
+  gateway: string
+  product?: string
+  eventType?: string
+  eventId?: string
+  routingId?: string
+  status?: number
+  durationMs?: number
+  error?: string
+}
+
+/** Emit a single structured JSON log line (never includes raw body, headers, or secrets). */
+function logWebhookEvent(level: "info" | "warn" | "error", fields: WebhookLogFields) {
+  const payload = JSON.stringify({ level, ts: new Date().toISOString(), ...fields })
+  if (level === "error") console.error(payload)
+  else console.log(payload)
+}
+
 /** Forward the raw request body (verbatim, so downstream signature checks still pass) to the target SaaS. */
-async function forwardWebhook(c: Context<{ Bindings: Bindings }>, match: RouteMatch, rawBody: string) {
+async function forwardWebhook(
+  c: Context<{ Bindings: Bindings }>,
+  match: RouteMatch,
+  rawBody: string,
+  meta: { gateway: string; eventType?: string; eventId?: string; routingId?: string },
+) {
+  const startedAt = Date.now()
   try {
     const headers = new Headers(c.req.raw.headers)
     // Hindari header host/content-length bawaan Cloudflare Worker menimpa target
@@ -19,9 +47,21 @@ async function forwardWebhook(c: Context<{ Bindings: Bindings }>, match: RouteMa
       method: "POST",
       headers,
       body: rawBody,
+      signal: AbortSignal.timeout(FORWARD_TIMEOUT_MS),
     })
 
     const responseText = await res.text()
+    logWebhookEvent(res.ok ? "info" : "warn", {
+      event: "webhook.forwarded",
+      gateway: meta.gateway,
+      product: match.product,
+      eventType: meta.eventType,
+      eventId: meta.eventId,
+      routingId: meta.routingId,
+      status: res.status,
+      durationMs: Date.now() - startedAt,
+    })
+
     return new Response(responseText, {
       status: res.status,
       headers: {
@@ -29,12 +69,25 @@ async function forwardWebhook(c: Context<{ Bindings: Bindings }>, match: RouteMa
       },
     })
   } catch (err) {
+    const message = (err as Error).message
+    logWebhookEvent("error", {
+      event: "webhook.forward_failed",
+      gateway: meta.gateway,
+      product: match.product,
+      eventType: meta.eventType,
+      eventId: meta.eventId,
+      routingId: meta.routingId,
+      status: 502,
+      durationMs: Date.now() - startedAt,
+      error: message,
+    })
+
     return c.json(
       {
         error: "Failed to forward webhook to downstream service",
         product: match.product,
         gateway: match.gateway,
-        message: (err as Error).message,
+        message,
       },
       502,
     )
@@ -44,11 +97,15 @@ async function forwardWebhook(c: Context<{ Bindings: Bindings }>, match: RouteMa
 /**
  * Generic gateway pipeline shared by every adapter in src/gateways/*:
  * parse (adapter) -> verify (adapter) -> ACK test events -> resolve routing
- * prefix (`<produk>-...`) -> forward raw body verbatim.
+ * prefix (`<produk>-...` or `/:gateway/:product` hint) -> forward raw body verbatim.
  * Adding/swapping a gateway = implementing GatewayAdapter + registering it;
  * no handler code changes needed here.
  */
-async function handleGateway(c: Context<{ Bindings: Bindings }>, gateway: GatewayAdapter) {
+async function handleGateway(
+  c: Context<{ Bindings: Bindings }>,
+  gateway: GatewayAdapter,
+  productHint?: string,
+) {
   const rawBody = await c.req.text()
   const parsed = gateway.parse(rawBody)
 
@@ -57,11 +114,21 @@ async function handleGateway(c: Context<{ Bindings: Bindings }>, gateway: Gatewa
       rawBody,
       path: c.req.path,
       header: (name: string) => c.req.header(name),
+      productHint,
     },
     parsed,
     c.env,
   )
   if (!valid) {
+    logWebhookEvent("warn", {
+      event: "webhook.rejected",
+      gateway: gateway.id,
+      product: productHint,
+      eventType: parsed?.eventType,
+      eventId: parsed?.eventId,
+      routingId: parsed?.routingId,
+      status: 401,
+    })
     return c.json({ error: "Invalid signature", gateway: gateway.id }, 401)
   }
 
@@ -71,6 +138,14 @@ async function handleGateway(c: Context<{ Bindings: Bindings }>, gateway: Gatewa
 
   // Dashboard test/ping events (Piti & Doit `webhook.test`): ACK 2xx, jangan teruskan.
   if (parsed.isTest) {
+    logWebhookEvent("info", {
+      event: "webhook.test_acked",
+      gateway: gateway.id,
+      product: productHint,
+      eventType: parsed.eventType,
+      eventId: parsed.eventId,
+      status: 200,
+    })
     return c.json({
       status: "ok",
       gateway: gateway.id,
@@ -91,6 +166,11 @@ async function handleGateway(c: Context<{ Bindings: Bindings }>, gateway: Gatewa
   }
 
   let match: RouteMatch | null = resolved
+  if (!match && !routingId && productHint) {
+    // Route-scoped product hint (`POST /:gateway/:product`): allows routing
+    // gateway events that lack a reference (e.g. Piti refund.*, merchant.*).
+    match = resolveTargetUrl(`${productHint}-`, c.env)
+  }
   if (!match && !routingId && gateway.allowDefaultFallback) {
     // Events without a routing id (Piti refund.*, Doit submerchant.updated):
     // only forwarded when <GATEWAY>_DEFAULT_WEBHOOK_URL is configured.
@@ -102,6 +182,15 @@ async function handleGateway(c: Context<{ Bindings: Bindings }>, gateway: Gatewa
   if (match && !match.gateway) match = { ...match, gateway: gateway.id }
 
   if (!match) {
+    logWebhookEvent("warn", {
+      event: "webhook.unrouted",
+      gateway: gateway.id,
+      product: productHint,
+      eventType: parsed.eventType,
+      eventId: parsed.eventId,
+      routingId,
+      status: 404,
+    })
     return c.json(
       {
         error: "Target service not found for routing id",
@@ -114,11 +203,23 @@ async function handleGateway(c: Context<{ Bindings: Bindings }>, gateway: Gatewa
     )
   }
 
-  return forwardWebhook(c, match, rawBody)
+  return forwardWebhook(c, match, rawBody, {
+    gateway: gateway.id,
+    eventType: parsed.eventType,
+    eventId: parsed.eventId,
+    routingId,
+  })
 }
 
 for (const gateway of gateways) {
   app.post(gateway.path, (c) => handleGateway(c, gateway))
+  app.post(`${gateway.path}/:product`, (c) => {
+    const product = c.req.param("product").trim().toLowerCase()
+    if (!PRODUCT_PARAM_RE.test(product)) {
+      return c.json({ error: "Invalid product route parameter", gateway: gateway.id }, 400)
+    }
+    return handleGateway(c, gateway, product)
+  })
 }
 
 // Root information endpoint

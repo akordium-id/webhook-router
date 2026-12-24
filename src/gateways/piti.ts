@@ -1,7 +1,6 @@
 import type { Bindings } from "../types"
 import type { GatewayAdapter, ParsedWebhook } from "./types"
-import { candidateSecrets, parseJsonBody, stringField, verifyTSignature } from "./shared"
-import { objectField } from "./shared"
+import { allowUnverified, candidateSecrets, objectField, parseJsonBody, stringField, verifyTSignature } from "./shared"
 
 /**
  * Piti (Layerbeat Pay) native webhooks — https://docs.piti.id/id/webhooks/
@@ -20,11 +19,14 @@ const SIGNATURE_TOLERANCE_SECONDS = 300
  * 2. `PITI_WEBHOOK_SECRET` (live mode of the shared app)
  * 3. `PITI_WEBHOOK_SECRET_TEST` (test mode of the shared app)
  */
-export function getPitiWebhookSecrets(env: Bindings, reference?: string | null): string[] {
-  return candidateSecrets(env, reference ?? undefined, "_PITI_WEBHOOK_SECRET", [
-    "PITI_WEBHOOK_SECRET",
-    "PITI_WEBHOOK_SECRET_TEST",
-  ])
+export function getPitiWebhookSecrets(env: Bindings, reference?: string | null, productHint?: string): string[] {
+  return candidateSecrets(
+    env,
+    reference ?? undefined,
+    "_PITI_WEBHOOK_SECRET",
+    ["PITI_WEBHOOK_SECRET", "PITI_WEBHOOK_SECRET_TEST"],
+    productHint,
+  )
 }
 
 export async function verifyPitiSignature(
@@ -75,8 +77,8 @@ export const pitiAdapter: GatewayAdapter = {
   },
 
   async verify(input, parsed, env) {
-    const secrets = getPitiWebhookSecrets(env, parsed?.routingId)
-    if (secrets.length === 0) return true // dev fallback (no secret configured)
+    const secrets = getPitiWebhookSecrets(env, parsed?.routingId, input.productHint)
+    if (secrets.length === 0) return allowUnverified(env)
     return verifyPitiSignature(input.rawBody, input.header("LayerbeatPay-Signature"), secrets)
   },
 }

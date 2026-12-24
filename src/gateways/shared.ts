@@ -26,10 +26,16 @@ export function objectField(obj: Record<string, unknown>, key: string): Record<s
     : undefined
 }
 
+/** True only when the operator explicitly opts in to unverified webhooks (local dev). */
+export function allowUnverified(env: Bindings): boolean {
+  return env.ALLOW_UNVERIFIED_WEBHOOKS === "true"
+}
+
 /**
  * Candidate secrets for a gateway, in priority order:
  * 1. Per-product secret `<PREFIX><secretSuffix>` (e.g. DOMPIKU_PITI_WEBHOOK_SECRET),
- *    derived from the routingId prefix — for gateways where each SaaS has its own app.
+ *    derived from the routingId prefix (or product hint from `/:gateway/:product`) —
+ *    for gateways where each SaaS has its own app.
  * 2. Global env keys in the order given (e.g. live secret, then test secret).
  */
 export function candidateSecrets(
@@ -37,6 +43,7 @@ export function candidateSecrets(
   routingId: string | undefined,
   perProductSuffix: string,
   globalKeys: string[],
+  productHint?: string,
 ): string[] {
   const secrets: string[] = []
   const push = (value: unknown) => {
@@ -45,7 +52,7 @@ export function candidateSecrets(
     }
   }
 
-  const prefix = routingId ? extractPrefix(routingId) : null
+  const prefix = (routingId ? extractPrefix(routingId) : null) ?? (productHint ? productHint.toLowerCase() : null)
   if (prefix) push(env[`${prefix.toUpperCase()}${perProductSuffix}`])
   for (const key of globalKeys) push(env[key])
   return secrets

@@ -190,13 +190,59 @@ describe("POST /piti", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it("skips verification when no secret is configured (dev fallback, mirrors Xendit token)", async () => {
+  it("fails closed with 401 when no secret is configured and opt-in flag is unset", async () => {
     const fetchMock = stubDownstream()
     const res = await postPiti(paymentPaidBody(), null, {
       DOMPIKU_WEBHOOK_URL: env.DOMPIKU_WEBHOOK_URL,
     })
+    expect(res.status).toBe(401)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("skips verification only when ALLOW_UNVERIFIED_WEBHOOKS is explicitly true", async () => {
+    const fetchMock = stubDownstream()
+    const res = await postPiti(paymentPaidBody(), null, {
+      DOMPIKU_WEBHOOK_URL: env.DOMPIKU_WEBHOOK_URL,
+      ALLOW_UNVERIFIED_WEBHOOKS: "true",
+    })
     expect(res.status).toBe(200)
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("routes events without reference via POST /piti/:product using per-product secret", async () => {
+    const fetchMock = stubDownstream()
+    const rawBody = JSON.stringify({
+      id: "evt_refund_scoped",
+      object: "event",
+      type: "refund.succeeded",
+      mode: "live",
+      created_at: "2026-12-01T03:01:12Z",
+      data: { id: "ref_2", object: "refund", payment_id: "pay_9", amount: 50000, status: "succeeded" },
+    })
+    const signature = await sign("whsec_dompiku_only", Math.floor(Date.now() / 1000), rawBody)
+
+    const res = await app.request(
+      "/piti/dompiku",
+      { method: "POST", headers: { "content-type": "application/json", "LayerbeatPay-Signature": signature }, body: rawBody },
+      {
+        DOMPIKU_PITI_WEBHOOK_SECRET: "whsec_dompiku_only",
+        DOMPIKU_WEBHOOK_URL: env.DOMPIKU_WEBHOOK_URL,
+      },
+    )
+    expect(res.status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url] = fetchMock.mock.calls[0] as unknown as [string]
+    expect(url).toBe(env.DOMPIKU_WEBHOOK_URL)
+  })
+
+  it("rejects invalid product route parameters with 400", async () => {
+    stubDownstream()
+    const res = await app.request(
+      "/piti/bad-name!",
+      { method: "POST", headers: { "content-type": "application/json" }, body: paymentPaidBody() },
+      env,
+    )
+    expect(res.status).toBe(400)
   })
 
   it("returns 400 for malformed JSON with no/invalid routing after passing signature check", async () => {

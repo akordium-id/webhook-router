@@ -21,6 +21,8 @@ export interface Bindings {
   DOKU_CLIENT_ID?: string
   /** Duitku API key, for HMAC-SHA256 callback signature verification. */
   DUITKU_API_KEY?: string
+  /** Optional explicit opt-in to skip signature verification when no secret is configured (local dev only). */
+  ALLOW_UNVERIFIED_WEBHOOKS?: string
   ROUTES_CONFIG?: string
   VISTEO_WEBHOOK_URL?: string
   CRM_WEBHOOK_URL?: string

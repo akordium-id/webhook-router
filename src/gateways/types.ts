@@ -25,6 +25,8 @@ export interface WebhookInput {
   path: string
   /** Case-insensitive header lookup. */
   header: (name: string) => string | undefined
+  /** Optional product hint from a route like `POST /:gateway/:product` (e.g. "dompiku"). */
+  productHint?: string
 }
 
 export interface ParsedWebhook {
