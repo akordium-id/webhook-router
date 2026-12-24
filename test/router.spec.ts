@@ -66,6 +66,17 @@ describe("resolveTargetUrl", () => {
     expect(res?.targetUrl).toBe("https://layangan.akordium.id/api/payment/webhook")
   })
 
+  it("resolves default visteo route to piti webhook endpoint when env var is unset", () => {
+    expect(resolveTargetUrl("visteo-evt123-1700000000", {})).toEqual({
+      product: "visteo",
+      targetUrl: "https://visteo.akordium.id/api/webhooks/piti",
+    })
+    expect(resolveTargetUrl("visteo_pk5_vendor_1700000000", {})).toEqual({
+      product: "visteo",
+      targetUrl: "https://visteo.akordium.id/api/webhooks/piti",
+    })
+  })
+
   it("gracefully ignores malformed ROUTES_CONFIG without crashing", () => {
     const malformedEnv = {
       ...env,

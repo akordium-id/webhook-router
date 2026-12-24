@@ -49,7 +49,7 @@ export function resolveTargetUrl(
 
   // 3. Fallback / Default routes table (backward compatibility)
   const defaultRoutes: Record<string, string> = {
-    visteo: env.VISTEO_WEBHOOK_URL || "https://visteo-app.akordium.id/api/payment/webhook",
+    visteo: env.VISTEO_WEBHOOK_URL || "https://visteo.akordium.id/api/webhooks/piti",
     crm: env.CRM_WEBHOOK_URL || "https://crm.akordium.id/api/payment/webhook",
   }
 
